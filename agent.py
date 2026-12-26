@@ -112,3 +112,48 @@ def run_agent(messages):
         contents.append(types.Content(role="user", parts=function_response_parts))
 
     raise RuntimeError("Gemini exceeded the maximum number of database tool turns.")
+
+
+def main():
+    """Run an interactive terminal chat that keeps follow-up context."""
+    conversation = []
+
+    print("QueryPilot - type 'exit' or 'quit' to stop.")
+    while True:
+        try:
+            question = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nGoodbye.")
+            break
+
+        if not question:
+            continue
+        if question.lower() in {"exit", "quit"}:
+            print("Goodbye.")
+            break
+
+        conversation.append(
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=question)],
+            )
+        )
+
+        try:
+            answer = run_agent(conversation)
+        except (APIError, ServerError, RuntimeError, sqlite3.Error, ValueError) as error:
+            print(f"\nAssistant: Error: {error}")
+            conversation.pop()
+            continue
+
+        print(f"\nAssistant: {answer}")
+        conversation.append(
+            types.Content(
+                role="model",
+                parts=[types.Part.from_text(text=answer)],
+            )
+        )
+
+
+if __name__ == "__main__":
+    main()
