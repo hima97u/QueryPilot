@@ -5,7 +5,7 @@ import time
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from google.genai.errors import ServerError
+from google.genai.errors import APIError, ServerError
 
 from tools import TOOLS, TOOL_FUNCTIONS
 
@@ -17,7 +17,8 @@ if not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MODEL_FALLBACKS = ("gemini-3.5-flash-lite",)
 
 SYSTEM_PROMPT = """
 
@@ -30,67 +31,84 @@ could not retrieve the requested information. Keep answers short and clear.
 
 """
 
-question = "How many customers do we have?"
+
 
 
 def generate_response(contents):
-    attempts = 0
-    while True:
-        try:
-            return client.models.generate_content(
-                model=MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    temperature=0.2,
-                    max_output_tokens=512,
-                    tools=TOOLS,
-                ),
+    """Generate one Gemini response with retries and a compatible fallback model."""
+    models_to_try = [MODEL]
+    models_to_try.extend(
+        fallback for fallback in MODEL_FALLBACKS if fallback not in models_to_try
+    )
+
+    last_error = None
+    for model in models_to_try:
+        for attempt in range(3):
+            try:
+                return client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        temperature=0.2,
+                        max_output_tokens=4096,
+                        tools=TOOLS,
+                    ),
+                )
+            except (APIError, ServerError) as error:
+                last_error = error
+                status_code = getattr(error, "code", None)
+                if status_code not in {429, 503}:
+                    raise
+                if attempt < 2:
+                    time.sleep(2**attempt)
+
+    raise RuntimeError(
+        "Gemini is temporarily unavailable. Try again later."
+    ) from last_error
+
+
+def run_agent(messages):
+    """Run the database agent until Gemini returns a final text answer."""
+    contents = [messages] if isinstance(messages, str) else list(messages)
+
+    for _ in range(8):
+        response = generate_response(contents)
+        function_calls = response.function_calls
+
+        if not function_calls:
+            if not response.text:
+                raise RuntimeError("Gemini returned neither text nor a tool call.")
+            return response.text
+
+        if not response.candidates or not response.candidates[0].content:
+            raise RuntimeError(
+                "Gemini returned a tool call without conversation content."
             )
-        except ServerError as error:
-            if error.code != 503 or attempts >= 2:
-                raise
-            attempts += 1
-            time.sleep(2**attempts)
+        contents.append(response.candidates[0].content)
 
+        function_response_parts = []
+        for function_call in function_calls:
+            if not function_call.name:
+                raise RuntimeError("Gemini returned a tool call without a name.")
 
-contents = [question]
-for _ in range(8):
-    response = generate_response(contents)
-    function_calls = response.function_calls
+            tool_function = TOOL_FUNCTIONS.get(function_call.name)
+            if tool_function is None:
+                result = {"error": f"Unknown tool: {function_call.name}"}
+            else:
+                try:
+                    result = tool_function(**(function_call.args or {}))
+                except (sqlite3.Error, TypeError, ValueError) as error:
+                    result = {"error": str(error)}
 
-    if not function_calls:
-        if not response.text:
-            raise RuntimeError("Gemini returned neither text nor a tool call.")
-        print(response.text)
-        break
-
-    if not response.candidates or not response.candidates[0].content:
-        raise RuntimeError("Gemini returned a tool call without conversation content.")
-    contents.append(response.candidates[0].content)
-
-    function_response_parts = []
-    for function_call in function_calls:
-        if not function_call.name:
-            raise RuntimeError("Gemini returned a tool call without a function name.")
-
-        tool_function = TOOL_FUNCTIONS.get(function_call.name)
-        if tool_function is None:
-            raise ValueError(f"Gemini requested an unknown tool: {function_call.name}")
-
-        try:
-            result = tool_function(**(function_call.args or {}))
-        except (sqlite3.Error, TypeError, ValueError) as error:
-            result = {"error": str(error)}
-
-        function_response_parts.append(
-            types.Part.from_function_response(
-                name=function_call.name,
-                response={"result": result},
-                id=function_call.id,
+            function_response_parts.append(
+                types.Part.from_function_response(
+                    name=function_call.name,
+                    response={"result": result},
+                    id=function_call.id,
+                )
             )
-        )
 
-    contents.append(types.Content(role="user", parts=function_response_parts))
-else:
+        contents.append(types.Content(role="user", parts=function_response_parts))
+
     raise RuntimeError("Gemini exceeded the maximum number of database tool turns.")
