@@ -1,3 +1,5 @@
 .env
 __pycache__/
 virt-Env/
+setup_db.py
+store.db
