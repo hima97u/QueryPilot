@@ -7,6 +7,15 @@ from google import genai
 from google.genai import types
 from google.genai.errors import APIError, ServerError
 
+from style import (
+    prompt_user,
+    show_answer,
+    show_error,
+    show_goodbye,
+    show_query,
+    show_welcome,
+    thinking,
+)
 from tools import TOOLS, TOOL_FUNCTIONS
 
 load_dotenv()
@@ -45,16 +54,17 @@ def generate_response(contents):
     for model in models_to_try:
         for attempt in range(3):
             try:
-                return client.models.generate_content(
-                    model=model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        temperature=0.2,
-                        max_output_tokens=4096,
-                        tools=TOOLS,
-                    ),
-                )
+                with thinking():
+                    return client.models.generate_content(
+                        model=model,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            temperature=0.2,
+                            max_output_tokens=4096,
+                            tools=TOOLS,
+                        ),
+                    )
             except (APIError, ServerError) as error:
                 last_error = error
                 status_code = getattr(error, "code", None)
@@ -92,6 +102,9 @@ def run_agent(messages):
             if not function_call.name:
                 raise RuntimeError("Gemini returned a tool call without a name.")
 
+            if function_call.name == "run_query":
+                show_query((function_call.args or {}).get("query", ""))
+
             tool_function = TOOL_FUNCTIONS.get(function_call.name)
             if tool_function is None:
                 result = {"error": f"Unknown tool: {function_call.name}"}
@@ -119,18 +132,18 @@ def main():
     # Keep the Gemini conversation here so follow-up questions retain context.
     conversation = []
 
-    print("QueryPilot - type 'exit', 'quit', or press Ctrl+C to stop.")
+    show_welcome()
     while True:
         try:
-            question = input("\nYou: ").strip()
+            question = prompt_user().strip()
         except (EOFError, KeyboardInterrupt):
-            print("\nGoodbye.")
+            show_goodbye()
             break
 
         if not question:
             continue
         if question.lower() in {"exit", "quit"}:
-            print("Goodbye.")
+            show_goodbye()
             break
 
         conversation.append(
@@ -143,11 +156,11 @@ def main():
         try:
             answer = run_agent(conversation)
         except (APIError, ServerError, RuntimeError, sqlite3.Error, ValueError) as error:
-            print(f"\nAssistant: Error: {error}")
+            show_error(error)
             conversation.pop()
             continue
 
-        print(f"\nAssistant: {answer}")
+        show_answer(answer)
         conversation.append(
             types.Content(
                 role="model",
