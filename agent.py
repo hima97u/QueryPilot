@@ -116,9 +116,10 @@ def run_agent(messages):
 
 def main():
     """Run an interactive terminal chat that keeps follow-up context."""
+    # Keep the Gemini conversation here so follow-up questions retain context.
     conversation = []
 
-    print("QueryPilot - type 'exit' or 'quit' to stop.")
+    print("QueryPilot - type 'exit', 'quit', or press Ctrl+C to stop.")
     while True:
         try:
             question = input("\nYou: ").strip()
