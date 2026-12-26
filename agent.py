@@ -1,11 +1,11 @@
 import os
-import sqlite3
 import time
 
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError, ServerError
+from sqlalchemy.exc import SQLAlchemyError
 
 from style import (
     prompt_user,
@@ -16,7 +16,7 @@ from style import (
     show_welcome,
     thinking,
 )
-from tools import TOOLS, TOOL_FUNCTIONS
+from tools import DATABASE_DIALECT, TOOLS, TOOL_FUNCTIONS
 
 load_dotenv()
 
@@ -29,11 +29,12 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MODEL_FALLBACKS = ("gemini-3.5-flash-lite",)
 
-SYSTEM_PROMPT = """
+SYSTEM_PROMPT = f"""
 
-You are a data analyst for the store's SQLite database. Use the provided tools
-to inspect the schema and query the database before answering questions about
-its data. Never invent or estimate database values.
+You are a data analyst for the store database. The active SQL dialect is
+{DATABASE_DIALECT}. Use the provided tools to inspect the schema and query the
+database using syntax supported by that dialect. Never invent or estimate
+database values.
 
 If a query fails, use the returned error to correct it or explain that you
 could not retrieve the requested information. Keep answers short and clear.
@@ -111,7 +112,7 @@ def run_agent(messages):
             else:
                 try:
                     result = tool_function(**(function_call.args or {}))
-                except (sqlite3.Error, TypeError, ValueError) as error:
+                except (SQLAlchemyError, TypeError, ValueError) as error:
                     result = {"error": str(error)}
 
             function_response_parts.append(
@@ -155,7 +156,13 @@ def main():
 
         try:
             answer = run_agent(conversation)
-        except (APIError, ServerError, RuntimeError, sqlite3.Error, ValueError) as error:
+        except (
+            APIError,
+            ServerError,
+            RuntimeError,
+            SQLAlchemyError,
+            ValueError,
+        ) as error:
             show_error(error)
             conversation.pop()
             continue
