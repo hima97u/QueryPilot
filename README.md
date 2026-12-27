@@ -3,7 +3,9 @@
 Ask plain-English questions about SQLite, PostgreSQL, and MySQL databases from
 your terminal. QueryPilot uses Gemini to inspect schema and formulate queries.
 
-## Install
+![QueryPilot demo](https://raw.githubusercontent.com/hima97u/QueryPilot/main/screenshots/3.png)
+
+## Install and start
 
 Requires Python 3.10 or newer.
 
@@ -12,149 +14,138 @@ python -m pip install querypilot-ai
 querypilot
 ```
 
-The `qp` command is an alias:
+`qp` is an alias for `querypilot`. On first run, choose a database, enter its
+connection details, and provide a Gemini API key. QueryPilot tests the
+connection and key before starting the chat. Passwords and keys are hidden
+while typing; saved secrets use the operating-system keyring. If no usable
+keyring is available, secrets are requested again instead of saved in
+plaintext. Type `exit` or `quit` to leave chat.
+
+## Commands
 
 ```console
-qp
+qp                      # Set up if needed, then start chat
+qp connect              # Change the database connection
+qp key                  # Change the Gemini API key
+qp reset                # Delete saved settings and keyring secrets
+qp --db URL             # Use a database URL for this run only
+qp --help
+qp --version
 ```
 
-No repository clone or `.env` file is required. On first run, QueryPilot asks
-for a database and a Gemini API key, tests both, then starts the chat. Enter
-`exit` or `quit` to leave. Later runs reuse the saved database settings and
-secrets where a system keyring is available.
+Use `querypilot` instead of `qp` for the same commands. `--db URL` does not
+replace the saved connection. `--help` and `--version` work without a database
+or API key.
 
-## Setup and commands
+Environment variables can override saved values: `DATABASE_URL` overrides the
+saved database connection, and `GEMINI_API_KEY` and `GEMINI_MODEL` configure
+Gemini. QueryPilot also loads `.env` from the directory where you run the
+command; existing process environment variables take precedence.
 
-Use the arrow keys and Enter to choose SQLite, PostgreSQL, or MySQL. For
-SQLite, enter a database file that already exists; the path prompt supports
-Tab completion. For PostgreSQL or MySQL, choose Local or Remote, then enter
-the host, port, database, username, and password. Remote setup displays a
-short SSH tunnel tip. The same interactive database flow is available with
-`querypilot connect`. Database passwords and Gemini keys are entered without
-being echoed and saved only through the operating-system keyring. If a usable
-keyring is unavailable, QueryPilot does not save secrets and asks for them
-again when needed.
+## Use a read-only database user
 
-If a database connection test fails, QueryPilot displays a redacted error and
-offers **Retry**, **Change details**, or **Cancel**. Press Ctrl+C to cancel
-setup; unvalidated settings are not saved.
+Never connect QueryPilot with administrator or database-owner credentials.
+Create a separate account with only the read access it needs. Run provisioning
+commands with an administrator account, but do not use that account in
+QueryPilot.
 
-Both command names support the same commands:
+For PostgreSQL, replace `analytics`, `public`, and `app_owner` with your
+database, schema, and the role that creates tables. Use a unique placeholder
+password of your own:
+
+```sql
+CREATE ROLE querypilot_reader LOGIN
+  PASSWORD 'replace-with-a-unique-password';
+GRANT CONNECT ON DATABASE analytics TO querypilot_reader;
+GRANT USAGE ON SCHEMA public TO querypilot_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO querypilot_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public
+  GRANT SELECT ON TABLES TO querypilot_reader;
+```
+
+To allow access only to specific tables, grant `SELECT` on those tables
+instead, for example:
+
+```sql
+GRANT SELECT ON TABLE public.customers, public.orders
+  TO querypilot_reader;
+```
+
+The `GRANT SELECT ON ALL TABLES` command covers existing tables only. New
+tables need their own `GRANT SELECT`, or default privileges configured for
+each role that creates them.
+
+For MySQL, this example grants `SELECT` only on the `analytics` database.
+Replace `localhost` with the application host or IP as appropriate:
+
+```sql
+CREATE USER 'querypilot_reader'@'localhost'
+  IDENTIFIED BY 'replace-with-a-unique-password';
+GRANT SELECT ON analytics.* TO 'querypilot_reader'@'localhost';
+```
+
+QueryPilot accepts one `SELECT` statement per call and caps results at 20 rows.
+PostgreSQL and MySQL queries use read-only transactions; SQLite connections
+enable `query_only`. These app-level checks are a second layer: database
+permissions are the real protection against writes. The database schema and
+query results are sent to Gemini to answer your questions. Do not connect a
+database or ask questions containing information you are not comfortable
+sending to Gemini.
+
+## Connection examples
+
+### SQLite
+
+Choose SQLite during setup and enter an existing database file, such as
+`./analytics.db` or `C:\data\analytics.db`. The path prompt supports Tab
+completion. QueryPilot will not create a missing database file. The file must
+also be accessible to your operating-system user.
+
+### Local or remote PostgreSQL and MySQL
+
+Choose PostgreSQL or MySQL, then select Local or Remote and enter the host,
+port, database, username, and password. Local defaults are `localhost` with
+port `5432` for PostgreSQL or `3306` for MySQL. For a remote server, enter its
+reachable host and port. QueryPilot includes the PostgreSQL and MySQL drivers
+and safely builds connection URLs for passwords with special characters.
+
+You can also provide a SQLAlchemy URL for a one-time connection. URL
+credentials containing characters such as `@`, `/`, or `:` must be
+percent-encoded:
 
 ```console
-querypilot             # Set up if needed, then start chat
-querypilot connect     # Change the database connection
-querypilot key         # Change the Gemini API key
-querypilot reset       # Delete saved settings and keyring secrets
-querypilot --db URL    # Use a database URL for this run only
-querypilot --help
-querypilot --version
-```
-
-Replace `querypilot` with `qp` for any command. `--db URL` does not replace the
-saved connection. Help and version work without an API key, database, or saved
-configuration.
-
-Environment variables can override saved settings:
-
-```text
-GEMINI_API_KEY
-GEMINI_MODEL
-DATABASE_URL
-```
-
-QueryPilot also loads a `.env` file from the directory where the command is
-run. Existing process environment variables take precedence over values in
-that file. Keep it private; it is optional and not needed for normal setup.
-
-## Database examples
-
-### Local SQLite
-
-Choose SQLite and enter a file path such as `./analytics.db` or
-`C:\data\analytics.db` when prompted. QueryPilot resolves the path and does not
-use or create a database beside the installed application.
-
-### Remote PostgreSQL or MySQL
-
-For a remote database, use its reachable hostname and port in the prompts.
-Interactive setup builds the SQLAlchemy connection URL safely, including
-passwords with special characters. The bundled drivers are installed with the
-package.
-
-You can also use a one-time SQLAlchemy URL. URL credentials containing
-characters such as `@`, `/`, or `:` must be URL-encoded:
-
-```console
-querypilot --db "postgresql+psycopg://reader:encoded-password@db.example.com:5432/analytics"
-querypilot --db "mysql+pymysql://reader:encoded-password@db.example.com:3306/analytics"
+qp --db "postgresql+psycopg://querypilot_reader:encoded-password@localhost:5432/analytics"
+qp --db "mysql+pymysql://querypilot_reader:encoded-password@localhost:3306/analytics"
 ```
 
 ### SSH tunnel
 
-If the database is not exposed to your workstation, create a local tunnel and
-connect to its local endpoint. For example:
+If the database is not directly reachable, create a local tunnel:
 
 ```console
 ssh -N -L 5433:127.0.0.1:5432 user@bastion.example.com
 ```
 
-Then configure PostgreSQL with host `127.0.0.1` and port `5433`. For MySQL,
-forward a different local port to the server's MySQL port and use that local
-port in setup. Keep the tunnel running while using QueryPilot.
-
-## Create a read-only database user
-
-QueryPilot rejects non-SELECT statements, uses read-only database transactions,
-and returns no more than 20 rows per query. Use a database account that also
-has read-only permissions as defense in depth.
-
-For PostgreSQL, run as an administrator and adjust the database/schema names:
-
-```sql
-CREATE ROLE querypilot_reader LOGIN PASSWORD 'choose-a-password';
-GRANT CONNECT ON DATABASE analytics TO querypilot_reader;
-GRANT USAGE ON SCHEMA public TO querypilot_reader;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO querypilot_reader;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT ON TABLES TO querypilot_reader;
-```
-
-For MySQL:
-
-```sql
-CREATE USER 'querypilot_reader'@'%' IDENTIFIED BY 'choose-a-password';
-GRANT SELECT ON analytics.* TO 'querypilot_reader'@'%';
-```
-
-For SQLite, QueryPilot enables SQLite's `query_only` mode for its connections.
-The SQLite file must still be accessible to the current operating-system user.
-
-## Safety and privacy
-
-- Only one read-only `SELECT` statement is accepted per tool call, including
-  `SELECT` statements that use common table expressions. Data-changing
-  statements and multi-statement input are rejected.
-- Results are capped at 20 rows.
-- Passwords and API keys are never written to QueryPilot's settings file or
-  printed by the application. Database settings are stored under the user's
-  platform-specific configuration directory.
-- The database schema and query results are sent to Gemini when needed to
-  answer questions. Do not connect databases or ask questions containing data
-  that you are not comfortable sending to Gemini.
+Keep it running, then connect to host `127.0.0.1` and port `5433`. For MySQL,
+forward a different local port to the server's MySQL port and use that port.
 
 ## Troubleshooting
 
-- **Database connection failed:** Check the host, port, database name,
-  username, password, network access, SSH tunnel, and database permissions.
-- **Gemini API key validation failed:** Check the key and confirm it has access
-  to the Gemini API. You can replace it with `querypilot key`.
-- **Keyring unavailable:** QueryPilot never falls back to plaintext storage.
-  Install/configure a supported operating-system keyring, or enter the secret
-  again when prompted on a later run.
-- **Wrong saved database:** A `DATABASE_URL` environment variable, including
-  one loaded from `.env` in the command's working directory, overrides the
-  saved connection. Unset or change it to use saved settings. Run
-  `querypilot connect` to replace the saved connection, or `querypilot reset`
-  to remove saved settings and secrets.
-- **Need command usage:** Run `querypilot --help` or `qp --help`.
+- **Database connection failed:** Check the host, port, database, username,
+  password, network access, tunnel, and read permissions. On failure, choose
+  Retry, Change details, or Cancel. Ctrl+C cancels setup without saving
+  unvalidated settings.
+- **Wrong saved connection:** `DATABASE_URL`, including one loaded from the
+  working directory's `.env`, overrides the saved connection. Unset or update
+  it to use saved settings, or run `qp connect`.
+- **Gemini key or network error:** Check that the key is valid and can access
+  Gemini, and that your network can reach the API. Run `qp key` to replace the
+  saved key.
+- **Keyring unavailable:** QueryPilot never stores secrets in plaintext.
+  Configure a supported operating-system keyring or enter secrets again when
+  prompted on a later run.
+- **Command usage:** Run `qp --help` or `querypilot --help`.
+
+## Contact
+
+For work or collaboration: [himan7u@gmail.com](mailto:himan7u@gmail.com)
