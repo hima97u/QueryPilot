@@ -182,6 +182,36 @@ def test_cancelled_first_run_does_not_save_settings_or_secrets(
     assert "Cancelled." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("source", ["--db", "DATABASE_URL", "saved settings"])
+def test_missing_sqlite_file_is_rejected_for_all_connection_sources(
+    tmp_path, monkeypatch, source
+):
+    path = tmp_path / "missing.sqlite"
+    settings = {"type": "sqlite", "path": str(path)}
+    settings_store = SettingsStore(tmp_path / "config.json")
+    database_url = build_database_url(settings).render_as_string(
+        hide_password=False
+    )
+    one_time_url = None
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    if source == "--db":
+        one_time_url = database_url
+    elif source == "DATABASE_URL":
+        monkeypatch.setenv("DATABASE_URL", database_url)
+    else:
+        settings_store.save(settings)
+
+    with pytest.raises(FileNotFoundError, match="SQLite database path"):
+        cli._resolve_database(
+            settings_store,
+            SecretStore(keyring_module=None),
+            one_time_url,
+        )
+
+    assert not path.exists()
+
+
 def test_failed_connection_can_be_retried(monkeypatch):
     attempts = []
     selections = iter(["Retry"])
