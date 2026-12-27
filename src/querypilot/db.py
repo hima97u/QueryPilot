@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from datetime import date, datetime, time
 from decimal import Decimal
+from pathlib import Path
+from urllib.parse import unquote
 from uuid import UUID
 
 import sqlglot
@@ -22,6 +24,23 @@ _MUTATING_EXPRESSIONS = (
     exp.Into,
     exp.Lock,
 )
+
+
+def _require_existing_sqlite_file(url: URL) -> None:
+    database = url.database
+    if database in (None, "", ":memory:"):
+        return
+
+    uri = str(url.query.get("uri", "")).lower() in {"1", "true", "yes", "on"}
+    if uri and database.startswith("file:"):
+        database = unquote(database[5:])
+        if database in ("", ":memory:") or url.query.get("mode") == "memory":
+            return
+
+    if not Path(database).is_file():
+        raise FileNotFoundError(
+            f"SQLite database path is not an existing file: {database}"
+        )
 
 
 def normalize_database_url(value: str | URL) -> URL:
@@ -69,6 +88,8 @@ class Database:
     def __init__(self, url: str | URL) -> None:
         self.url = normalize_database_url(url)
         self.dialect = self.url.get_backend_name()
+        if self.dialect == "sqlite":
+            _require_existing_sqlite_file(self.url)
         self.engine = create_engine(
             self.url,
             pool_pre_ping=True,
