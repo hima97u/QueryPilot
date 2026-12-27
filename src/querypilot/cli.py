@@ -12,6 +12,7 @@ import questionary
 from dotenv import load_dotenv
 from google import genai
 from google.genai.errors import APIError
+from rich.text import Text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -24,6 +25,30 @@ from querypilot.config import (
     build_database_url,
 )
 from querypilot.db import Database, normalize_database_url
+from querypilot.style import console
+
+_QUESTIONARY_COLOR_RULES = (
+    ("qmark", "fg:ansicyan bold"),
+    ("question", "bold"),
+    ("answer", "fg:ansigreen bold"),
+    ("pointer", "fg:ansicyan bold"),
+    ("highlighted", "fg:ansiblack bg:ansiyellow bold"),
+    ("selected", "fg:ansigreen bold"),
+    ("instruction", "italic"),
+    ("text", ""),
+    ("disabled", "fg:ansibrightblack italic"),
+    ("validation-toolbar", "fg:ansired bold"),
+    ("choice.sqlite", "fg:ansicyan bold"),
+    ("choice.postgresql", "fg:ansiblue bold"),
+    ("choice.mysql", "fg:ansiyellow bold"),
+    ("choice.local", "fg:ansigreen bold"),
+    ("choice.remote", "fg:ansimagenta bold"),
+    ("choice.retry", "fg:ansigreen bold"),
+    ("choice.change", "fg:ansiyellow bold"),
+    ("choice.cancel", "fg:ansired bold"),
+)
+_QUESTIONARY_STYLE: Any | None = None
+_QUESTIONARY_STYLE_NO_COLOR: bool | None = None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -61,6 +86,50 @@ def _ask(prompt):
     return answer
 
 
+def _questionary_style_rules(no_color: bool) -> list[tuple[str, str]]:
+    if not no_color:
+        return list(_QUESTIONARY_COLOR_RULES)
+    return [
+        (
+            name,
+            " ".join(
+                token
+                for token in style.split()
+                if not token.startswith(("fg:", "bg:"))
+            ),
+        )
+        for name, style in _QUESTIONARY_COLOR_RULES
+    ]
+
+
+def _questionary_style() -> questionary.Style:
+    global _QUESTIONARY_STYLE, _QUESTIONARY_STYLE_NO_COLOR
+    no_color = bool(os.environ.get("NO_COLOR"))
+    if _QUESTIONARY_STYLE is None or no_color != _QUESTIONARY_STYLE_NO_COLOR:
+        _QUESTIONARY_STYLE = questionary.Style(_questionary_style_rules(no_color))
+        _QUESTIONARY_STYLE_NO_COLOR = no_color
+    return _QUESTIONARY_STYLE
+
+
+def _choice(title: str, value: str, color: str) -> questionary.Choice:
+    return questionary.Choice(
+        title=[(f"class:choice.{color}", title)],
+        value=value,
+    )
+
+
+def _print_setup_header() -> None:
+    console.print(Text("QueryPilot setup", style="bold cyan"))
+
+
+def _print_success(message: str) -> None:
+    console.print(Text(message, style="bold green"))
+
+
+def _print_error(message: str) -> None:
+    console.print(Text(message, style="bold red"))
+
+
 def _validate_required(value: str) -> bool | str:
     return bool(value.strip()) or "This field is required."
 
@@ -83,7 +152,12 @@ def _prompt_database() -> tuple[dict[str, Any], str | None]:
     database_type = _ask(
         questionary.select(
             "Choose a database",
-            choices=["SQLite", "PostgreSQL", "MySQL"],
+            choices=[
+                _choice("SQLite", "SQLite", "sqlite"),
+                _choice("PostgreSQL", "PostgreSQL", "postgresql"),
+                _choice("MySQL", "MySQL", "mysql"),
+            ],
+            style=_questionary_style(),
         )
     )
     if database_type == "SQLite":
@@ -92,6 +166,7 @@ def _prompt_database() -> tuple[dict[str, Any], str | None]:
                 "SQLite database file",
                 only_directories=False,
                 validate=_validate_sqlite_path,
+                style=_questionary_style(),
             )
         )
         return {
@@ -100,7 +175,14 @@ def _prompt_database() -> tuple[dict[str, Any], str | None]:
         }, None
 
     location = _ask(
-        questionary.select("Local or Remote?", choices=["Local", "Remote"])
+        questionary.select(
+            "Local or Remote?",
+            choices=[
+                _choice("Local", "Local", "local"),
+                _choice("Remote", "Remote", "remote"),
+            ],
+            style=_questionary_style(),
+        )
     )
     if location == "Remote":
         print(
@@ -112,28 +194,44 @@ def _prompt_database() -> tuple[dict[str, Any], str | None]:
     settings = {
         "type": "postgresql" if database_type == "PostgreSQL" else "mysql",
         "host": _ask(
-            questionary.text("Host", default="localhost", validate=_validate_required)
+            questionary.text(
+                "Host",
+                default="localhost",
+                validate=_validate_required,
+                style=_questionary_style(),
+            )
         ).strip(),
         "port": _ask(
             questionary.text(
                 "Port",
                 default=default_port,
                 validate=_validate_port,
+                style=_questionary_style(),
             )
         ).strip(),
         "database": _ask(
-            questionary.text("Database", validate=_validate_required)
+            questionary.text(
+                "Database",
+                validate=_validate_required,
+                style=_questionary_style(),
+            )
         ).strip(),
         "username": _ask(
-            questionary.text("Username", validate=_validate_required)
+            questionary.text(
+                "Username",
+                validate=_validate_required,
+                style=_questionary_style(),
+            )
         ).strip(),
     }
-    password = _ask(questionary.password("Password"))
+    password = _ask(questionary.password("Password", style=_questionary_style()))
     return settings, password
 
 
 def _prompt_api_key() -> str:
-    api_key = _ask(questionary.password("Gemini API key")).strip()
+    api_key = _ask(
+        questionary.password("Gemini API key", style=_questionary_style())
+    ).strip()
     if not api_key:
         raise ValueError("The Gemini API key cannot be empty.")
     _check_api_key(api_key)
@@ -190,12 +288,17 @@ def _connect_with_retry(
             _check_database(active_url)
             return settings, password, active_url, changed_details
         except RuntimeError as error:
-            print(_redact(str(error), (password, active_url.password)))
+            _print_error(_redact(str(error), (password, active_url.password)))
 
         action = _ask(
             questionary.select(
                 "What would you like to do?",
-                choices=["Retry", "Change details", "Cancel"],
+                choices=[
+                    _choice("Retry", "Retry", "retry"),
+                    _choice("Change details", "Change details", "change"),
+                    _choice("Cancel", "Cancel", "cancel"),
+                ],
+                style=_questionary_style(),
             )
         )
         if action == "Retry":
@@ -254,6 +357,7 @@ def _connect_command(
     settings_store: SettingsStore,
     secret_store: SecretStore,
 ) -> None:
+    _print_setup_header()
     settings, password = _prompt_database()
     result = _connect_with_retry(settings, password)
     if result is None:
@@ -261,12 +365,12 @@ def _connect_command(
         return
     settings, password, _url, _changed = result
     _persist_database(settings_store, secret_store, settings, password)
-    print("Database connection tested and settings saved.")
+    _print_success("Database connection tested and settings saved.")
 
 
 def _key_command(secret_store: SecretStore) -> None:
     if _persist_api_key(secret_store, _prompt_api_key()):
-        print("Gemini API key tested and saved securely.")
+        _print_success("Gemini API key tested and saved securely.")
     else:
         print("Gemini API key tested, but not saved.")
 
@@ -285,7 +389,7 @@ def _reset(settings_store: SettingsStore, secret_store: SecretStore) -> None:
                 "Settings were left in place."
             )
     settings_store.delete()
-    print("Saved QueryPilot settings and keyring secrets were deleted.")
+    _print_success("Saved QueryPilot settings and keyring secrets were deleted.")
 
 
 def _resolve_api_key(secret_store: SecretStore) -> tuple[str, str | None]:
@@ -323,7 +427,12 @@ def _resolve_database(
         if settings.get("type") != "sqlite":
             password = secret_store.get(DATABASE_PASSWORD_ACCOUNT)
             if password is None:
-                password = _ask(questionary.password("Database password"))
+                password = _ask(
+                    questionary.password(
+                        "Database password",
+                        style=_questionary_style(),
+                    )
+                )
 
     result = _connect_with_retry(settings, password, url)
     if result is None:
@@ -337,7 +446,7 @@ def _first_run_setup(
     settings_store: SettingsStore,
     secret_store: SecretStore,
 ) -> tuple[URL, str | None, str] | None:
-    print("Let's configure your database.")
+    _print_setup_header()
     settings, password = _prompt_database()
     result = _connect_with_retry(settings, password)
     if result is None:
@@ -352,6 +461,7 @@ def _first_run_setup(
     _persist_database(settings_store, secret_store, settings, password)
     if key_to_save:
         _persist_api_key(secret_store, key_to_save)
+    _print_success("Setup complete.")
     return url, password, api_key
 
 
@@ -427,5 +537,5 @@ def main(argv: list[str] | None = None) -> None:
     except (OSError, SQLAlchemyError, RuntimeError, ValueError) as error:
         password = _url_password(database_url) if "database_url" in locals() else None
         api_key = locals().get("api_key")
-        print(_redact(str(error), (password, api_key)))
+        _print_error(_redact(str(error), (password, api_key)))
         raise SystemExit(1) from error

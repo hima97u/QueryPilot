@@ -68,7 +68,8 @@ def validate_read_query(query: str, dialect: str) -> str:
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Enter one non-empty SELECT query.")
     try:
-        statements = sqlglot.parse(query, read=dialect)
+        sqlglot_dialect = "postgres" if dialect == "postgresql" else dialect
+        statements = sqlglot.parse(query, read=sqlglot_dialect)
     except sqlglot.errors.ParseError as error:
         raise ValueError("The query is not valid SQL for this database.") from error
 

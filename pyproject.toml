@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "querypilot-ai"
-version = "0.1.0"
+version = "0.1.1"
 description = "Ask plain-English questions about SQL databases using Gemini"
 readme = "README.md"
 license = "MIT"
@@ -26,6 +26,12 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["build>=1.2", "pytest>=8.0", "twine>=5.0"]
+
+[project.urls]
+Homepage = "https://github.com/hima97u/QueryPilot"
+Repository = "https://github.com/hima97u/QueryPilot"
+Issues = "https://github.com/hima97u/QueryPilot/issues"
+
 
 [project.scripts]
 querypilot = "querypilot.cli:main"

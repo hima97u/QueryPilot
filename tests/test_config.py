@@ -87,10 +87,16 @@ def test_sqlite_setup_uses_completing_path_prompt_and_requires_existing_file(
     existing_file = tmp_path / "analytics.db"
     existing_file.touch()
     path_arguments = {}
+    select_arguments = {}
+
+    def select(_message, **kwargs):
+        select_arguments.update(kwargs)
+        return PromptAnswer("SQLite")
+
     monkeypatch.setattr(
         cli.questionary,
         "select",
-        lambda _message, **_kwargs: PromptAnswer("SQLite"),
+        select,
     )
     monkeypatch.setattr(
         cli.questionary,
@@ -110,6 +116,20 @@ def test_sqlite_setup_uses_completing_path_prompt_and_requires_existing_file(
     assert path_arguments["only_directories"] is False
     assert path_arguments["validate"](str(existing_file)) is True
     assert path_arguments["validate"](str(tmp_path / "missing.db")) != True
+    assert select_arguments["style"] is path_arguments["style"]
+    assert select_arguments["style"] is cli._questionary_style()
+    assert [choice.value for choice in select_arguments["choices"]] == [
+        "SQLite",
+        "PostgreSQL",
+        "MySQL",
+    ]
+    assert [
+        choice.title for choice in select_arguments["choices"]
+    ] == [
+        [("class:choice.sqlite", "SQLite")],
+        [("class:choice.postgresql", "PostgreSQL")],
+        [("class:choice.mysql", "MySQL")],
+    ]
 
 
 def test_remote_setup_shows_tunnel_tip_and_hides_password_prompt(
@@ -118,25 +138,30 @@ def test_remote_setup_shows_tunnel_tip_and_hides_password_prompt(
     selections = iter(["MySQL", "Remote"])
     text_answers = iter(["localhost", "3306", "analytics", "reader"])
     password_prompt = []
+    select_arguments = []
+    prompt_styles = []
+
+    def select(*_args, **kwargs):
+        select_arguments.append(kwargs)
+        prompt_styles.append(kwargs["style"])
+        return PromptAnswer(next(selections))
+
+    def text(label, **kwargs):
+        prompt_styles.append(kwargs["style"])
+        return PromptAnswer(next(text_answers)) if label else PromptAnswer("")
+
+    def password(label, **kwargs):
+        password_prompt.append(label)
+        prompt_styles.append(kwargs["style"])
+        return PromptAnswer("hidden-secret")
+
     monkeypatch.setattr(
         cli.questionary,
         "select",
-        lambda *_args, **_kwargs: PromptAnswer(next(selections)),
+        select,
     )
-    monkeypatch.setattr(
-        cli.questionary,
-        "text",
-        lambda label, **kwargs: (
-            PromptAnswer(next(text_answers))
-            if label
-            else PromptAnswer("")
-        ),
-    )
-    monkeypatch.setattr(
-        cli.questionary,
-        "password",
-        lambda label: (password_prompt.append(label) or PromptAnswer("hidden-secret")),
-    )
+    monkeypatch.setattr(cli.questionary, "text", text)
+    monkeypatch.setattr(cli.questionary, "password", password)
 
     settings, password = cli._prompt_database()
 
@@ -150,6 +175,83 @@ def test_remote_setup_shows_tunnel_tip_and_hides_password_prompt(
     assert password == "hidden-secret"
     assert password_prompt == ["Password"]
     assert "SSH tunnel tip" in capsys.readouterr().out
+    assert len(prompt_styles) == 7
+    assert all(style is prompt_styles[0] for style in prompt_styles)
+    assert [choice.value for choice in select_arguments[1]["choices"]] == [
+        "Local",
+        "Remote",
+    ]
+    assert [choice.title for choice in select_arguments[1]["choices"]] == [
+        [("class:choice.local", "Local")],
+        [("class:choice.remote", "Remote")],
+    ]
+
+
+def test_api_key_prompt_uses_the_shared_questionary_style(monkeypatch):
+    password_options = {}
+    monkeypatch.setattr(
+        cli.questionary,
+        "password",
+        lambda _label, **kwargs: (
+            password_options.update(kwargs) or PromptAnswer("not-a-real-key")
+        ),
+    )
+    monkeypatch.setattr(cli, "_check_api_key", lambda _api_key: None)
+
+    assert cli._prompt_api_key() == "not-a-real-key"
+    assert password_options["style"] is cli._questionary_style()
+
+
+def test_questionary_style_respects_no_color(monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    color_style = cli._questionary_style()
+
+    assert color_style is cli._questionary_style()
+    color_rules = dict(cli._questionary_style_rules(no_color=False))
+    assert color_rules["choice.sqlite"] == "fg:ansicyan bold"
+    assert color_rules["choice.postgresql"] == "fg:ansiblue bold"
+    assert color_rules["choice.mysql"] == "fg:ansiyellow bold"
+    assert color_rules["choice.local"] == "fg:ansigreen bold"
+    assert color_rules["choice.remote"] == "fg:ansimagenta bold"
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    no_color_style = cli._questionary_style()
+
+    assert no_color_style is not color_style
+    assert no_color_style is cli._questionary_style()
+    no_color_rules = cli._questionary_style_rules(no_color=True)
+    assert all(
+        not color.startswith(("fg:", "bg:"))
+        for _name, style in no_color_rules
+        for color in style.split()
+    )
+    assert dict(no_color_rules)["highlighted"] == "bold"
+
+
+def test_setup_header_and_status_messages_use_semantic_colors(monkeypatch):
+    printed = []
+
+    class CaptureConsole:
+        @staticmethod
+        def print(message):
+            printed.append(message)
+
+    monkeypatch.setattr(cli, "console", CaptureConsole())
+
+    cli._print_setup_header()
+    cli._print_success("All good.")
+    cli._print_error("Something failed.")
+
+    assert [str(message) for message in printed] == [
+        "QueryPilot setup",
+        "All good.",
+        "Something failed.",
+    ]
+    assert [message.style for message in printed] == [
+        "bold cyan",
+        "bold green",
+        "bold red",
+    ]
 
 
 def test_cancelled_first_run_does_not_save_settings_or_secrets(
@@ -215,6 +317,7 @@ def test_missing_sqlite_file_is_rejected_for_all_connection_sources(
 def test_failed_connection_can_be_retried(monkeypatch):
     attempts = []
     selections = iter(["Retry"])
+    prompt_options = {}
 
     def check_connection(_url):
         attempts.append(None)
@@ -225,7 +328,9 @@ def test_failed_connection_can_be_retried(monkeypatch):
     monkeypatch.setattr(
         cli.questionary,
         "select",
-        lambda *_args, **_kwargs: PromptAnswer(next(selections)),
+        lambda *_args, **kwargs: (
+            prompt_options.update(kwargs) or PromptAnswer(next(selections))
+        ),
     )
     settings = {"type": "sqlite", "path": "not-used.db"}
 
@@ -233,6 +338,17 @@ def test_failed_connection_can_be_retried(monkeypatch):
 
     assert result is not None
     assert len(attempts) == 2
+    assert prompt_options["style"] is cli._questionary_style()
+    assert [choice.value for choice in prompt_options["choices"]] == [
+        "Retry",
+        "Change details",
+        "Cancel",
+    ]
+    assert [choice.title for choice in prompt_options["choices"]] == [
+        [("class:choice.retry", "Retry")],
+        [("class:choice.change", "Change details")],
+        [("class:choice.cancel", "Cancel")],
+    ]
 
 
 def test_cancel_after_connection_failure_does_not_save_or_print_password(
