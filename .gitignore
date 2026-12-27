@@ -1,5 +1,9 @@
 .env
 __pycache__/
+.pytest_cache/
+build/
+dist/
+*.egg-info/
 virt-Env/
 setup_db.py
 store.db

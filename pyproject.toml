@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "querypilot-ai"
+version = "0.1.0"
+description = "Ask plain-English questions about SQL databases using Gemini"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "google-genai>=1.0",
+    "httpx2>=2.0",
+    "keyring>=25.0",
+    "platformdirs>=4.0",
+    "python-dotenv>=1.0",
+    "PyMySQL>=1.1",
+    "psycopg[binary]>=3.2",
+    "rich>=13.0",
+    "SQLAlchemy>=2.0",
+    "sqlglot>=26.0",
+]
+
+[project.optional-dependencies]
+test = ["build>=1.2", "pytest>=8.0", "twine>=5.0"]
+
+[project.scripts]
+querypilot = "querypilot.cli:main"
+qp = "querypilot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["querypilot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

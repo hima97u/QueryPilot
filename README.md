@@ -1,134 +1,150 @@
-<div align="center">
-
 # QueryPilot
 
-### Ask your database questions in plain English.
+Ask plain-English questions about SQLite, PostgreSQL, and MySQL databases from
+your terminal. QueryPilot uses Gemini to inspect schema and formulate queries.
 
-QueryPilot turns natural-language questions into read-only SQL queries, then
-returns clear answers in a colorful terminal chat.
+## Install
 
-<p>
-  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
-  <img src="https://img.shields.io/badge/Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini" />
-  <img src="https://img.shields.io/badge/SQLAlchemy-D71F00?style=for-the-badge" alt="SQLAlchemy" />
-</p>
+Requires Python 3.10 or newer.
 
-<p>
-  <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" />
-  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/MySQL-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL" />
-</p>
-
-</div>
-
----
-
-## Contents
-
-- [Highlights](#highlights)
-- [Screenshots](#screenshots)
-- [Quick start](#quick-start)
-- [Database configuration](#database-configuration)
-- [Safety](#safety)
-
-## Highlights
-
-- Ask questions about your data in everyday language.
-- Ask follow-up questions while keeping the conversation context.
-- Inspect the SQL QueryPilot runs in the terminal.
-- Connect to SQLite, PostgreSQL, or MySQL using SQLAlchemy.
-- View readable answers in a Rich-powered terminal UI.
-- Keep queries read-only, with results capped at 20 rows.
-
-## Screenshots
-
-<p align="center">
-  <img src="screenshots/3.png" alt="QueryPilot showing customer details and order history" width="100%" />
-</p>
-
-<details>
-<summary>More QueryPilot examples</summary>
-
-<p align="center">
-  <img src="screenshots/1.png" alt="QueryPilot finding top customers by spending" width="100%" />
-</p>
-
-<p align="center">
-  <img src="screenshots/2.png" alt="QueryPilot finding popular products and their customers" width="100%" />
-</p>
-
-</details>
-
-## Quick start
-
-You’ll need Python and a Gemini API key.
-
-```powershell
-git clone https://github.com/hima97u/QueryPilot.git
-cd QueryPilot
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+```console
+python -m pip install querypilot-ai
+querypilot
 ```
 
-Create a `.env` file in the project folder:
+The `qp` command is an alias:
 
-```env
-GEMINI_API_KEY=your-gemini-api-key
-# Optional; this is the default model
-GEMINI_MODEL=gemini-3.5-flash-lite
+```console
+qp
 ```
 
-With `DATABASE_URL` omitted, QueryPilot uses the local `store.db` file. To
-initialize it with the sample store data, run:
+No repository clone or `.env` file is required. On first run, QueryPilot asks
+for a database and a Gemini API key, tests both, then starts the chat. Enter
+`exit` or `quit` to leave. Later runs reuse the saved database settings and
+secrets where a system keyring is available.
 
-```powershell
-python setup_db.py
+## Setup and commands
+
+Choose SQLite, PostgreSQL, or MySQL in the setup prompts. For SQLite, enter a
+file path. For PostgreSQL or MySQL, enter the server host, port, database,
+username, and password. Database passwords and Gemini keys are entered without
+being echoed and saved only through the operating-system keyring. If a usable
+keyring is unavailable, QueryPilot does not save secrets and asks for them
+again when needed.
+
+Both command names support the same commands:
+
+```console
+querypilot             # Set up if needed, then start chat
+querypilot connect     # Change the database connection
+querypilot key         # Change the Gemini API key
+querypilot reset       # Delete saved settings and keyring secrets
+querypilot --db URL    # Use a database URL for this run only
+querypilot --help
+querypilot --version
 ```
 
-> **Heads up:** `setup_db.py` drops and recreates the tables in the local
-> SQLite database. Run it only when you intend to initialize or reset the demo
-> data.
+Replace `querypilot` with `qp` for any command. `--db URL` does not replace the
+saved connection. Help and version work without an API key, database, or saved
+configuration.
 
-Start chatting:
+Environment variables can override saved settings:
 
-```powershell
-python agent.py
+```text
+GEMINI_API_KEY
+GEMINI_MODEL
+DATABASE_URL
 ```
 
-Type `exit` or `quit` to leave.
+QueryPilot also loads a `.env` file from the directory where the command is
+run. Existing process environment variables take precedence over values in
+that file. Keep it private; it is optional and not needed for normal setup.
 
-## Database configuration
+## Database examples
 
-Set `DATABASE_URL` in `.env` to connect to another database. Use a read-only
-database account, and make sure the database is reachable from your machine.
+### Local SQLite
 
-```env
-# SQLite (optional; used by default when DATABASE_URL is omitted)
-DATABASE_URL=sqlite:///store.db
+Choose SQLite and enter a file path such as `./analytics.db` or
+`C:\data\analytics.db` when prompted. QueryPilot resolves the path and does not
+use or create a database beside the installed application.
 
-# PostgreSQL
-# DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/database
+### Remote PostgreSQL or MySQL
 
-# MySQL
-# DATABASE_URL=mysql+pymysql://user:password@localhost:3306/database
+For a remote database, use its reachable hostname and port in the prompts.
+Interactive setup builds the SQLAlchemy connection URL safely, including
+passwords with special characters. The bundled drivers are installed with the
+package.
+
+You can also use a one-time SQLAlchemy URL. URL credentials containing
+characters such as `@`, `/`, or `:` must be URL-encoded:
+
+```console
+querypilot --db "postgresql+psycopg://reader:encoded-password@db.example.com:5432/analytics"
+querypilot --db "mysql+pymysql://reader:encoded-password@db.example.com:3306/analytics"
 ```
 
-Uncomment and configure **one** URL at a time. PostgreSQL and MySQL databases
-must already contain the tables and data you want to query. `setup_db.py` only
-creates sample data in SQLite.
+### SSH tunnel
 
-## Safety
+If the database is not exposed to your workstation, create a local tunnel and
+connect to its local endpoint. For example:
 
-- Database access is read-only; for PostgreSQL and MySQL, use a database
-  account with read-only permissions as well.
-- Query results are limited to 20 rows.
-- Keep `.env` private. Never commit API keys or database credentials.
+```console
+ssh -N -L 5433:127.0.0.1:5432 user@bastion.example.com
+```
 
----
+Then configure PostgreSQL with host `127.0.0.1` and port `5433`. For MySQL,
+forward a different local port to the server's MySQL port and use that local
+port in setup. Keep the tunnel running while using QueryPilot.
 
-<div align="center">
+## Create a read-only database user
 
-Made for curious questions and better answers.
+QueryPilot rejects non-SELECT statements, uses read-only database transactions,
+and returns no more than 20 rows per query. Use a database account that also
+has read-only permissions as defense in depth.
 
-</div>
+For PostgreSQL, run as an administrator and adjust the database/schema names:
+
+```sql
+CREATE ROLE querypilot_reader LOGIN PASSWORD 'choose-a-password';
+GRANT CONNECT ON DATABASE analytics TO querypilot_reader;
+GRANT USAGE ON SCHEMA public TO querypilot_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO querypilot_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT ON TABLES TO querypilot_reader;
+```
+
+For MySQL:
+
+```sql
+CREATE USER 'querypilot_reader'@'%' IDENTIFIED BY 'choose-a-password';
+GRANT SELECT ON analytics.* TO 'querypilot_reader'@'%';
+```
+
+For SQLite, QueryPilot enables SQLite's `query_only` mode for its connections.
+The SQLite file must still be accessible to the current operating-system user.
+
+## Safety and privacy
+
+- Only one read-only `SELECT` statement is accepted per tool call, including
+  `SELECT` statements that use common table expressions. Data-changing
+  statements and multi-statement input are rejected.
+- Results are capped at 20 rows.
+- Passwords and API keys are never written to QueryPilot's settings file or
+  printed by the application. Database settings are stored under the user's
+  platform-specific configuration directory.
+- The database schema and query results are sent to Gemini when needed to
+  answer questions. Do not connect databases or ask questions containing data
+  that you are not comfortable sending to Gemini.
+
+## Troubleshooting
+
+- **Database connection failed:** Check the host, port, database name,
+  username, password, network access, SSH tunnel, and database permissions.
+- **Gemini API key validation failed:** Check the key and confirm it has access
+  to the Gemini API. You can replace it with `querypilot key`.
+- **Keyring unavailable:** QueryPilot never falls back to plaintext storage.
+  Install/configure a supported operating-system keyring, or enter the secret
+  again when prompted on a later run.
+- **Wrong saved database:** Run `querypilot connect` to replace the connection.
+  Use `querypilot reset` to remove saved settings and secrets.
+- **Need command usage:** Run `querypilot --help` or `qp --help`.

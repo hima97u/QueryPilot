@@ -1,6 +1,10 @@
-google-genai
-python-dotenv
-rich
-SQLAlchemy
-psycopg[binary]
-PyMySQL
+google-genai>=1.0
+httpx2>=2.0
+keyring>=25.0
+platformdirs>=4.0
+python-dotenv>=1.0
+PyMySQL>=1.1
+psycopg[binary]>=3.2
+rich>=13.0
+SQLAlchemy>=2.0
+sqlglot>=26.0

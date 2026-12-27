@@ -1,0 +1,5 @@
+exclude .env
+exclude setup_db.py
+exclude store.db
+prune screenshots
+prune virt-Env

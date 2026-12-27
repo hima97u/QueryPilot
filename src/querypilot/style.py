@@ -1,3 +1,5 @@
+"""Rich-powered terminal presentation."""
+
 from contextlib import contextmanager
 
 from rich.console import Console
@@ -9,18 +11,18 @@ from rich.text import Text
 console = Console()
 
 
-def show_welcome():
+def show_welcome() -> None:
     console.print(
         Panel(
             "[bold white]QueryPilot[/]\n"
-            "[dim]Ask questions about your store data. Type 'exit' or 'quit' to stop.[/]",
+            "[dim]Ask questions about your database. Type 'exit' or 'quit' to stop.[/]",
             border_style="bright_blue",
             padding=(1, 2),
         )
     )
 
 
-def prompt_user():
+def prompt_user() -> str:
     return console.input("[bold bright_blue]You[/] [dim]>[/] ")
 
 
@@ -30,7 +32,7 @@ def thinking():
         yield
 
 
-def show_query(query):
+def show_query(query: str) -> None:
     console.print(
         Panel(
             Syntax(query, "sql", word_wrap=True),
@@ -41,7 +43,7 @@ def show_query(query):
     )
 
 
-def show_answer(answer):
+def show_answer(answer: str) -> None:
     console.print(
         Panel(
             Markdown(answer),
@@ -52,7 +54,7 @@ def show_answer(answer):
     )
 
 
-def show_error(error):
+def show_error(error: object) -> None:
     console.print(
         Panel(
             Text(str(error), style="red"),
@@ -63,5 +65,5 @@ def show_error(error):
     )
 
 
-def show_goodbye():
+def show_goodbye() -> None:
     console.print("[dim]Goodbye![/]")
