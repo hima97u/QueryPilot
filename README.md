@@ -25,12 +25,19 @@ secrets where a system keyring is available.
 
 ## Setup and commands
 
-Choose SQLite, PostgreSQL, or MySQL in the setup prompts. For SQLite, enter a
-file path. For PostgreSQL or MySQL, enter the server host, port, database,
-username, and password. Database passwords and Gemini keys are entered without
+Use the arrow keys and Enter to choose SQLite, PostgreSQL, or MySQL. For
+SQLite, enter a database file that already exists; the path prompt supports
+Tab completion. For PostgreSQL or MySQL, choose Local or Remote, then enter
+the host, port, database, username, and password. Remote setup displays a
+short SSH tunnel tip. The same interactive database flow is available with
+`querypilot connect`. Database passwords and Gemini keys are entered without
 being echoed and saved only through the operating-system keyring. If a usable
 keyring is unavailable, QueryPilot does not save secrets and asks for them
 again when needed.
+
+If a database connection test fails, QueryPilot displays a redacted error and
+offers **Retry**, **Change details**, or **Cancel**. Press Ctrl+C to cancel
+setup; unvalidated settings are not saved.
 
 Both command names support the same commands:
 
