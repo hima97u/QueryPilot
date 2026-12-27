@@ -32,6 +32,28 @@ def _record_count(url):
         engine.dispose()
 
 
+def test_missing_sqlite_file_is_rejected_without_creating_it(tmp_path):
+    path = tmp_path / "missing.db"
+    url = URL.create("sqlite+pysqlite", database=str(path))
+
+    with pytest.raises(FileNotFoundError, match="SQLite database path"):
+        database = Database(url)
+        try:
+            database.test_connection()
+        finally:
+            database.close()
+
+    assert not path.exists()
+
+
+def test_sqlite_memory_database_remains_supported():
+    database = Database("sqlite+pysqlite:///:memory:")
+    try:
+        database.test_connection()
+    finally:
+        database.close()
+
+
 def test_select_results_are_limited_to_twenty_rows(sqlite_database):
     database, _path = sqlite_database
 
