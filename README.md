@@ -152,6 +152,9 @@ The SQLite file must still be accessible to the current operating-system user.
 - **Keyring unavailable:** QueryPilot never falls back to plaintext storage.
   Install/configure a supported operating-system keyring, or enter the secret
   again when prompted on a later run.
-- **Wrong saved database:** Run `querypilot connect` to replace the connection.
-  Use `querypilot reset` to remove saved settings and secrets.
+- **Wrong saved database:** A `DATABASE_URL` environment variable, including
+  one loaded from `.env` in the command's working directory, overrides the
+  saved connection. Unset or change it to use saved settings. Run
+  `querypilot connect` to replace the saved connection, or `querypilot reset`
+  to remove saved settings and secrets.
 - **Need command usage:** Run `querypilot --help` or `qp --help`.
